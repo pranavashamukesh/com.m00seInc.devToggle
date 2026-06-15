@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">devToggle</string>
+    <string name="accessibility_description">Monitors foreground applications to dynamically manage development settings based on your custom profile rules.</string>
+</resources>
