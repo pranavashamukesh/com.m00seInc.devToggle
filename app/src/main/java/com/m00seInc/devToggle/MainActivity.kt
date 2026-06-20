@@ -46,6 +46,7 @@ class MainActivity : ComponentActivity() {
     private val prefsName = "devToggle_prefs"
     private val keyScreenOffToggle = "screen_off_toggle"
     private val keyLocationScreenOffToggle = "location_screen_off_toggle"
+    private val keyLowPowerDataSaverToggle = "low_power_data_saver_toggle"
     private var hasRequiredPermissions by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -88,14 +89,17 @@ class MainActivity : ComponentActivity() {
         var isLocationTrackingEnabled by remember {
             mutableStateOf(sharedPrefs.getBoolean(keyLocationScreenOffToggle, false))
         }
+        var isLowPowerDataSaverTrackingEnabled by remember {
+            mutableStateOf(sharedPrefs.getBoolean(keyLowPowerDataSaverToggle, false))
+        }
 
         val configuration = LocalConfiguration.current
         val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
         // Unified Background Service Lifecycle Controller
-        LaunchedEffect(isScreenOffTrackingEnabled, isLocationTrackingEnabled) {
+        LaunchedEffect(isScreenOffTrackingEnabled, isLocationTrackingEnabled, isLowPowerDataSaverTrackingEnabled) {
             val intent = Intent(context, ScreenOffService::class.java)
-            if (isScreenOffTrackingEnabled || isLocationTrackingEnabled) {
+            if (isScreenOffTrackingEnabled || isLocationTrackingEnabled || isLowPowerDataSaverTrackingEnabled) {
                 context.startService(intent)
             } else {
                 context.stopService(intent)
@@ -154,7 +158,7 @@ class MainActivity : ComponentActivity() {
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "V1.0.5 / STABLE",
+                    text = "V1.0.8 / STABLE",
                     color = Color.Gray,
                     fontSize = 10.sp,
                     fontFamily = FontFamily.Monospace,
@@ -272,6 +276,16 @@ class MainActivity : ComponentActivity() {
                                     isLocationTrackingEnabled = nextState
                                 }
                             )
+                            ScreenOffToggleCard(
+                                title = "LOW-POWER DATA-SAVER TOGGLE",
+                                activeSubText = "SCREEN_OFF_LP_DATA_SAVER_ENABLED",
+                                inactiveSubText = "SCREEN_OFF_LP_DATA_SAVER_DISABLED",
+                                isEnabled = isLowPowerDataSaverTrackingEnabled,
+                                onToggleChange = { nextState ->
+                                    sharedPrefs.edit().putBoolean(keyLowPowerDataSaverToggle, nextState).apply()
+                                    isLowPowerDataSaverTrackingEnabled = nextState
+                                }
+                            )
                         }
                     }
                 } else {
@@ -359,6 +373,16 @@ class MainActivity : ComponentActivity() {
                                 onToggleChange = { nextState ->
                                     sharedPrefs.edit().putBoolean(keyLocationScreenOffToggle, nextState).apply()
                                     isLocationTrackingEnabled = nextState
+                                }
+                            )
+                            ScreenOffToggleCard(
+                                title = "LOW-POWER DATA-SAVER TOGGLE",
+                                activeSubText = "SCREEN_OFF_LP_DATA_SAVER_ENABLED",
+                                inactiveSubText = "SCREEN_OFF_LP_DATA_SAVER_DISABLED",
+                                isEnabled = isLowPowerDataSaverTrackingEnabled,
+                                onToggleChange = { nextState ->
+                                    sharedPrefs.edit().putBoolean(keyLowPowerDataSaverToggle, nextState).apply()
+                                    isLowPowerDataSaverTrackingEnabled = nextState
                                 }
                             )
                         }
