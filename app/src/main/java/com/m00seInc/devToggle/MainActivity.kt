@@ -158,7 +158,7 @@ class MainActivity : ComponentActivity() {
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "V1.0.8 / STABLE",
+                    text = "v1.1.2 / STABLE",
                     color = Color.Gray,
                     fontSize = 10.sp,
                     fontFamily = FontFamily.Monospace,

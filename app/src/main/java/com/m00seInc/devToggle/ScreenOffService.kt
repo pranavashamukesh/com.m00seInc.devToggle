@@ -28,13 +28,6 @@ class ScreenOffService : Service() {
                     // Zero SharedPreferences overhead here now!
                 }
 
-                "android.location.PROVIDERS_CHANGED" -> {
-                    val prefs = context.getSharedPreferences("devToggle_prefs", Context.MODE_PRIVATE)
-                    if (prefs.getBoolean("location_screen_off_toggle", false)) {
-                        handleManualLocationChange()
-                    }
-                }
-
                 Intent.ACTION_SCREEN_OFF -> {
                     val prefs = context.getSharedPreferences("devToggle_prefs", Context.MODE_PRIVATE)
 
@@ -46,14 +39,15 @@ class ScreenOffService : Service() {
                         handleLocationScreenOff(prefs)
                     }
                     if (prefs.getBoolean("low_power_data_saver_toggle", false)) {
-                        handleLowPowerDataSaverScreenOff()
+                        updateLowPowerDataSaver(enable = false)
                     }
                 }
 
-                Intent.ACTION_SCREEN_ON -> {
+                Intent.ACTION_USER_PRESENT -> {
                     val prefs = context.getSharedPreferences("devToggle_prefs", Context.MODE_PRIVATE)
-                    if (prefs.getBoolean("location_screen_off_toggle", false)) {
-                        handleLocationScreenOn(prefs)
+
+                    if (prefs.getBoolean("low_power_data_saver_toggle", false)) {
+                        updateLowPowerDataSaver(enable = true)
                     }
                 }
             }
@@ -97,7 +91,7 @@ class ScreenOffService : Service() {
         // Build a silent, minimalist notification
         val notificationBuilder = Notification.Builder(this, CHANNEL_ID)
             //.setContentTitle("devToggle Active")
-            .setContentText("ACTIVE - v1.0.8 \\ STABLE")
+            .setContentText("ACTIVE - v1.1.2 \\ STABLE")
             .setSmallIcon(R.drawable.ic_stat_dev_toggle)
             .setCategory(Notification.CATEGORY_SERVICE)
             .setContentIntent(pendingIntent)
@@ -113,9 +107,8 @@ class ScreenOffService : Service() {
 
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF)
-            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
             addAction("android.net.wifi.WIFI_AP_STATE_CHANGED")
-            addAction("android.location.PROVIDERS_CHANGED")
         }
         registerReceiver(screenOffReceiver, filter)
     }
@@ -146,83 +139,59 @@ class ScreenOffService : Service() {
         } catch (_: Exception) {}
     }
 
+    private var screenLockCounter = 0
+
     private fun handleLocationScreenOff(prefs: android.content.SharedPreferences) {
         try {
             val currentMode = Settings.Secure.getInt(contentResolver, "location_mode", 0)
+
             if (currentMode != 0) {
-                // State cache: Flag that restoration to mode 3 is mandatory on next screen wake
-                prefs.edit().putBoolean("should_restore_location", true).apply()
-                Settings.Secure.putInt(contentResolver, "location_mode", 0)
-                // REFINEMENT: Force background Wi-Fi throttling to cut off instantly
+                screenLockCounter++
+
+                // Dynamically fetch threshold from Settings.Global (defaults to 30 if unset)
+                val targetThreshold = Settings.Global.getInt(
+                    contentResolver,
+                    "devtoggle_location_disable_counter",
+                    30
+                )
+
+                if (screenLockCounter >= targetThreshold) {
+                    Settings.Secure.putInt(contentResolver, "location_mode", 0)
+
+                    val currentWifiScan = Settings.Global.getInt(contentResolver, "wifi_scan_always_enabled", 0)
+                    if (currentWifiScan != 0) {
+                        Settings.Global.putInt(contentResolver, "wifi_scan_always_enabled", 0)
+                    }
+
+                    screenLockCounter = 0
+                }
             } else {
-                prefs.edit().putBoolean("should_restore_location", false).apply()
-            }
-            // OPTIMIZATION: Check state to prevent redundant database writes
-            val currentWifiScan = Settings.Global.getInt(contentResolver, "wifi_scan_always_enabled", 0)
-            if (currentWifiScan != 0) {
-                Settings.Global.putInt(contentResolver, "wifi_scan_always_enabled", 0)
-            }
-            // REFINEMENT: Toggle Bluetooth LE Scanning off to maximize deep sleep efficiency
-            val currentBleScan = Settings.Global.getInt(contentResolver, "ble_scan_always_enabled", 0)
-            if (currentBleScan != 0) {
-                Settings.Global.putInt(contentResolver, "ble_scan_always_enabled", 0)
-            }
-        } catch (_: Exception) {}
-    }
+                screenLockCounter = 0
 
-    private fun handleLocationScreenOn(prefs: android.content.SharedPreferences) {
-        try {
-            val shouldRestore = prefs.getBoolean("should_restore_location", false)
-            if (shouldRestore) {
-                Settings.Secure.putInt(contentResolver, "location_mode", 3)
-                // Symmetric Optimization: Only write 1 if it's currently 0
                 val currentWifiScan = Settings.Global.getInt(contentResolver, "wifi_scan_always_enabled", 0)
-                if (currentWifiScan != 1) {
-                    Settings.Global.putInt(contentResolver, "wifi_scan_always_enabled", 1)
-                }
-                // Clear flag instantly to prevent redundant rewrites
-                prefs.edit().putBoolean("should_restore_location", false).apply()
-            }
-        } catch (_: Exception) {}
-    }
-
-    private fun handleManualLocationChange() {
-        try {
-            val currentMode = Settings.Secure.getInt(contentResolver, "location_mode", 0)
-
-            // If the user manually switched location back ON (mode > 0) while the screen is awake
-            if (currentMode != 0) {
-                val currentWifiScan = Settings.Global.getInt(contentResolver, "wifi_scan_always_enabled", 0)
-                if (currentWifiScan != 1) {
-                    Settings.Global.putInt(contentResolver, "wifi_scan_always_enabled", 1)
-                }
-            }
-            else{
-                val currentWifiScan = Settings.Global.getInt(contentResolver, "wifi_scan_always_enabled", 0)
-                if (currentWifiScan == 1) {
+                if (currentWifiScan != 0) {
                     Settings.Global.putInt(contentResolver, "wifi_scan_always_enabled", 0)
                 }
             }
         } catch (_: Exception) {}
     }
 
-    private fun handleLowPowerDataSaverScreenOff() {
-        if (isHotspotActive) return
+    private fun updateLowPowerDataSaver(enable: Boolean) {
+        if (enable && isHotspotActive) return
 
         try {
-            // THE FIX: Swapped out hidden SDK constant for literal key string
+            val targetValue = enable.toString()
             val currentConstants = Settings.Global.getString(contentResolver, "battery_saver_constants")
-            if (!isDataSaverParameterTrue(currentConstants)) {
-                val updatedConstants = updateConstantString(currentConstants, "enable_datasaver", "true")
-                // THE FIX: Swapped out hidden SDK constant for literal key string
+            if (!isDataSaverParameterSet(currentConstants, targetValue)) {
+                val updatedConstants = updateConstantString(currentConstants, "enable_datasaver", targetValue)
                 Settings.Global.putString(contentResolver, "battery_saver_constants", updatedConstants)
             }
         } catch (_: Exception) {}
     }
 
-    private fun isDataSaverParameterTrue(constants: String?): Boolean {
+    private fun isDataSaverParameterSet(constants: String?, expectedValue: String): Boolean {
         if (constants.isNullOrEmpty()) return false
-        return constants.split(",").any { it.trim() == "enable_datasaver=true" }
+        return constants.split(",").any { it.trim() == "enable_datasaver=$expectedValue" }
     }
 
     private fun updateConstantString(original: String?, key: String, value: String): String {
